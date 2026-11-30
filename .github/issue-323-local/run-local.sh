@@ -21,7 +21,7 @@ trap cleanup EXIT
 
 ready=false
 for attempt in $(seq 1 90); do
-  if curl --fail --silent "$ELASTICSEARCH_URL/_cluster/health" >/dev/null; then
+  if curl --max-time 2 --fail --silent "$ELASTICSEARCH_URL/_cluster/health" >/dev/null; then
     ready=true
     break
   fi
