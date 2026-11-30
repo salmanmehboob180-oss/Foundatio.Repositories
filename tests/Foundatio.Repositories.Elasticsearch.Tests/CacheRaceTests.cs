@@ -29,12 +29,12 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
             await _cache.RemoveAllAsync();
 
             Task<Employee?> readTask = reader.GetByIdAsync(employee.Id, o => o.Cache());
-            await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             await writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
 
             reader.AllowCacheFill.TrySetResult(true);
-            var readResult = await readTask.WaitAsync(TimeSpan.FromSeconds(10));
+            var readResult = await readTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             Assert.NotNull(readResult);
             Assert.Equal(employee.Name, readResult.Name);
