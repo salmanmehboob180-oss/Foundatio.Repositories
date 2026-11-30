@@ -48,14 +48,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/dotnet-sdk-10"
-          printf '{"sdk":{"version":"10.0.100","rollForward":"disable"}}\n' > "$RUNNER_TEMP/dotnet-sdk-10/global.json"
+          printf '{"sdk":{"version":"10.0.100","rollForward":"disable"},"test":{"runner":"Microsoft.Testing.Platform"}}\n' > "$RUNNER_TEMP/dotnet-sdk-10/global.json"
           cd "$RUNNER_TEMP/dotnet-sdk-10"
           dotnet test "$GITHUB_WORKSPACE/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj" \
             --no-restore \
             -p:ReferenceFoundatioSource=false \
             -p:ReferenceFoundatioRepositoriesSource=false \
             --filter "FullyQualifiedName~GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache" \
-            --logger "console;verbosity=detailed"
+            --output Detailed
 
   local-process:
     runs-on: ubuntu-latest
