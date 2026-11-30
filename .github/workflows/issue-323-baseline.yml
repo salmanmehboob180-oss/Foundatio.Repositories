@@ -54,7 +54,7 @@ jobs:
             --no-restore \
             -p:ReferenceFoundatioSource=false \
             -p:ReferenceFoundatioRepositoriesSource=false \
-            --filter "FullyQualifiedName~GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache" \
+            --filter-method '*GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache*' \
             --output Detailed
 
   local-process:
