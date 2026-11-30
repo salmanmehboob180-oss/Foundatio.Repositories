@@ -39,7 +39,7 @@ echo "Running the baseline regression using restored NuGet packages only."
 mkdir -p /tmp/dotnet-sdk-10
 printf '{"sdk":{"version":"10.0.100","rollForward":"disable"},"test":{"runner":"Microsoft.Testing.Platform"}}\n' > /tmp/dotnet-sdk-10/global.json
 cd /tmp/dotnet-sdk-10
-dotnet test /workspace/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj \
+dotnet test --project /workspace/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj \
   --no-restore \
   -p:ReferenceFoundatioSource=false \
   -p:ReferenceFoundatioRepositoriesSource=false \
