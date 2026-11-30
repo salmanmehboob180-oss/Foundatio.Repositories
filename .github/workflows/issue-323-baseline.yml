@@ -1,0 +1,45 @@
+name: Issue 323 baseline regression
+
+on:
+  push:
+    branches:
+      - verify-issue-323-baseline
+  workflow_dispatch:
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    services:
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:9.4.0
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          action.destructive_requires_name: "false"
+          ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9200/_cluster/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      ELASTICSEARCH_URL: http://localhost:9200
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 09540fdccb1a0b48861ed91193b75ecef242053e
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.100
+      - name: Show SDK
+        run: dotnet --info
+      - name: Restore
+        run: dotnet restore tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj
+      - name: Run deterministic cache race regression
+        run: >-
+          dotnet test tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj
+          --no-restore
+          --filter "FullyQualifiedName~GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache"
+          --logger "console;verbosity=detailed"
