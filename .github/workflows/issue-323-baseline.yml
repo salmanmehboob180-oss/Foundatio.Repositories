@@ -56,3 +56,14 @@ jobs:
             -p:ReferenceFoundatioRepositoriesSource=false \
             --filter "FullyQualifiedName~GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache" \
             --logger "console;verbosity=detailed"
+
+  local-process:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ed536dd2466337ef911d0b04272513198d4fad1
+      - name: Build single-container verifier (restore NuGet at image build)
+        run: docker build -f .github/issue-323-local/Dockerfile -t issue-323-local .
+      - name: Run offline with no added Linux capabilities
+        run: docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges issue-323-local
