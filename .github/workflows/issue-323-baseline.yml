@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 09540fdccb1a0b48861ed91193b75ecef242053e
+          ref: 6f628dd8632edf6980a63f2f6cfab1ed4d82160e
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.100
