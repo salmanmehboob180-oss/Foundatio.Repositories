@@ -3,7 +3,7 @@ set -euo pipefail
 
 export ELASTICSEARCH_URL="http://127.0.0.1:9200"
 
-runuser -u elasticsearch -- env ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+ES_JAVA_OPTS="-Xms512m -Xmx512m" \
   /usr/share/elasticsearch/bin/elasticsearch \
   -Ediscovery.type=single-node \
   -Expack.security.enabled=false \
@@ -11,11 +11,11 @@ runuser -u elasticsearch -- env ES_JAVA_OPTS="-Xms512m -Xmx512m" \
   -Enode.store.allow_mmap=false \
   -Enetwork.host=127.0.0.1 \
   >/tmp/elasticsearch.log 2>&1 &
-es_launcher_pid=$!
+es_pid=$!
 
 cleanup() {
-  kill "$es_launcher_pid" 2>/dev/null || true
-  pkill -u elasticsearch 2>/dev/null || true
+  kill "$es_pid" 2>/dev/null || true
+  wait "$es_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 
