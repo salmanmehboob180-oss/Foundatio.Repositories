@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/dotnet-sdk-10"
-          printf '{"sdk":{"version":"10.0.100","rollForward":"disable"}}\n' > "$RUNNER_TEMP/dotnet-sdk-10/global.json"
+          printf '{"sdk":{"version":"10.0.100","rollForward":"disable"},"test":{"runner":"Microsoft.Testing.Platform"}}\n' > "$RUNNER_TEMP/dotnet-sdk-10/global.json"
           cd "$RUNNER_TEMP/dotnet-sdk-10"
           dotnet --info
           dotnet restore "$GITHUB_WORKSPACE/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj" \
@@ -67,4 +67,4 @@ jobs:
       - name: Build single-container verifier (restore NuGet at image build)
         run: docker build -f .github/issue-323-local/Dockerfile -t issue-323-local .
       - name: Run offline with no added Linux capabilities
-        run: docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges issue-323-local
+        run: docker run --rm --hostname issue323-local --network none --cap-drop=ALL --security-opt=no-new-privileges issue-323-local
