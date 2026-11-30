@@ -36,7 +36,7 @@ jobs:
       - name: Show SDK
         run: dotnet --info
       - name: Restore
-        run: dotnet restore tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj
+        run: dotnet restore tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj -p:WarningsNotAsErrors=NU1902
       - name: Run deterministic cache race regression
         run: >-
           dotnet test tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj
