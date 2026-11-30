@@ -5,10 +5,10 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0.100
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl util-linux ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 1000 elasticsearch \
-    && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin elasticsearch
+    && groupadd --system elasticsearch \
+    && useradd --system --gid elasticsearch --no-create-home --shell /usr/sbin/nologin elasticsearch
 
-COPY --from=elasticsearch --chown=1000:1000 /usr/share/elasticsearch /usr/share/elasticsearch
+COPY --from=elasticsearch --chown=elasticsearch:elasticsearch /usr/share/elasticsearch /usr/share/elasticsearch
 
 WORKDIR /workspace
 COPY . .
