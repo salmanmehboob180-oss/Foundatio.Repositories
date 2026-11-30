@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7ef8b0507fbea353c8dc2172fa89171995ea7ea5
+          ref: cdfe242ad0c5eaae4f060af4aea41857356887c0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.100
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7ef8b0507fbea353c8dc2172fa89171995ea7ea5
+          ref: cdfe242ad0c5eaae4f060af4aea41857356887c0
       - name: Build single-container verifier (restore NuGet at image build)
         run: docker build -f .github/issue-323-local/Dockerfile -t issue-323-local .
       - name: Run offline with no added Linux capabilities
