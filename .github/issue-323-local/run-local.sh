@@ -43,5 +43,5 @@ dotnet test --project /workspace/tests/Foundatio.Repositories.Elasticsearch.Test
   --no-restore \
   -p:ReferenceFoundatioSource=false \
   -p:ReferenceFoundatioRepositoriesSource=false \
-  --filter "FullyQualifiedName~GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache" \
+  --filter-method '*GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache*' \
   --output Detailed
