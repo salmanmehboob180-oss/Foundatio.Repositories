@@ -25,6 +25,8 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
         try
         {
             var employee = await writer.AddAsync(EmployeeGenerator.Default, o => o.ImmediateConsistency());
+            // AddAsync may populate the cache; force the reader down the cache-miss path.
+            await _cache.RemoveAllAsync();
 
             Task<Employee?> readTask = reader.GetByIdAsync(employee.Id, o => o.Cache());
             await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
