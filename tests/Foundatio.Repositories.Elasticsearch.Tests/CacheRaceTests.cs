@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Foundatio.Repositories.Models;
 using Foundatio.Repositories.Options;
 using Foundatio.Repositories.Elasticsearch.Tests.Repositories.Models;
+using Foundatio.Repositories.Elasticsearch.Tests.Repositories.Configuration;
 using Xunit;
 
 namespace Foundatio.Repositories.Elasticsearch.Tests;
@@ -18,7 +19,7 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
     public async Task GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache()
     {
         var writer = new EmployeeRepository(_configuration);
-        var reader = new PausingEmployeeRepository(_configuration.Employees);
+        var reader = new PausingEmployeeRepository(_configuration);
 
         try
         {
@@ -55,7 +56,7 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
 
     private sealed class PausingEmployeeRepository : EmployeeRepository
     {
-        public PausingEmployeeRepository(IIndex employeeIndex) : base(employeeIndex)
+        public PausingEmployeeRepository(MyAppElasticConfiguration configuration) : base(configuration)
         {
         }
 
