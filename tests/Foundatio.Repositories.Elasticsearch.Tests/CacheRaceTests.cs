@@ -33,6 +33,11 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
 
             await writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
 
+            // Verify the successful write invalidated the old entry and a fresh cached read sees B.
+            var updatedBeforeRelease = await writer.GetByIdAsync(employee.Id, o => o.Cache());
+            Assert.NotNull(updatedBeforeRelease);
+            Assert.Equal("Updated", updatedBeforeRelease.Name);
+
             reader.AllowCacheFill.TrySetResult(true);
             var readResult = await readTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
