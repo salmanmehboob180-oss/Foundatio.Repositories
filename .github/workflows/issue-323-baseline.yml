@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5ed536dd2466337ef911d0b04272513198d4fad1
+          ref: 6f628dd8632edf6980a63f2f6cfab1ed4d82160e
       - name: Build single-container verifier (restore NuGet at image build)
         run: docker build -f .github/issue-323-local/Dockerfile -t issue-323-local .
       - name: Run offline with no added Linux capabilities
