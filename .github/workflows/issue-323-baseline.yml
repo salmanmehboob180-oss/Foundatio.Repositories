@@ -57,6 +57,12 @@ jobs:
             -p:ReferenceFoundatioRepositoriesSource=false \
             --filter-method '*GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache*' \
             --output Detailed
+          dotnet test --project "$GITHUB_WORKSPACE/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj" \
+            --no-restore \
+            -p:ReferenceFoundatioSource=false \
+            -p:ReferenceFoundatioRepositoriesSource=false \
+            --filter-method '*SaveAsync_DoesNotRepopulateAnOlderDocumentAfterAConcurrentSave*' \
+            --output Detailed
 
   local-process:
     runs-on: ubuntu-latest
