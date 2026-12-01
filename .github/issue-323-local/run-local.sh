@@ -45,3 +45,10 @@ dotnet test --project /workspace/tests/Foundatio.Repositories.Elasticsearch.Test
   -p:ReferenceFoundatioRepositoriesSource=false \
   --filter-method '*GetByIdAsync_DoesNotRepopulateStaleDocumentAfterPatchInvalidatesCache*' \
   --output Detailed
+
+dotnet test --project /workspace/tests/Foundatio.Repositories.Elasticsearch.Tests/Foundatio.Repositories.Elasticsearch.Tests.csproj \
+  --no-restore \
+  -p:ReferenceFoundatioSource=false \
+  -p:ReferenceFoundatioRepositoriesSource=false \
+  --filter-method '*SaveAsync_DoesNotRepopulateAnOlderDocumentAfterAConcurrentSave*' \
+  --output Detailed
