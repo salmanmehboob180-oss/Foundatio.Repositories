@@ -10,6 +10,7 @@ using Elastic.Clients.Elasticsearch.Core.MGet;
 using Elastic.Clients.Elasticsearch.Core.Search;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Foundatio.Caching;
+using Foundatio.Lock;
 using Foundatio.Parsers.ElasticQueries.Extensions;
 using Foundatio.Repositories.Elasticsearch.Configuration;
 using Foundatio.Repositories.Elasticsearch.CustomFields;
@@ -122,25 +123,52 @@ public abstract class ElasticReadOnlyRepositoryBase<T> : ISearchableReadOnlyRepo
             }
         }
 
-        var request = new GetRequest(ElasticIndex.GetIndex(id), id.Value);
+        ILock? cacheLock = null;
+        try
+        {
+            if (IsCacheEnabled && options.ShouldUseCache())
+            {
+                // Lock before reading from Elasticsearch, not just before publishing to cache.
+                // A writer must wait for this read to finish, then invalidate the value it published.
+                cacheLock = await AcquireCacheLocksAsync([id.Value]).AnyContext();
 
-        if (id.Routing != null)
-            request.Routing = id.Routing;
+                if (options.ShouldReadCache())
+                {
+                    var value = await GetCachedFindHit(id, options.GetCacheKey()).AnyContext();
+                    var cachedDoc = value?.Document;
+                    if (cachedDoc is not null)
+                    {
+                        _logger.LogTrace("Cache hit after lock: type={EntityType} key={Id}", EntityTypeName, id);
+                        return ShouldReturnDocument(cachedDoc, options) ? cachedDoc : null;
+                    }
+                }
+            }
 
-        ConfigureGetRequest(request, options);
-        var response = await _client.GetAsync<T>(request).AnyContext();
-        _logger.LogRequest(response, options.GetQueryLogLevel());
+            var request = new GetRequest(ElasticIndex.GetIndex(id), id.Value);
 
-        if (!response.IsValidResponse && response.ApiCallDetails.HttpStatusCode.GetValueOrDefault() != 404)
-            throw new DocumentException(response.GetErrorMessage($"Error getting document {id.Value}"), response.OriginalException());
+            if (id.Routing != null)
+                request.Routing = id.Routing;
 
-        var findHit = response.Found ? response.ToFindHit() : null;
+            ConfigureGetRequest(request, options);
+            var response = await _client.GetAsync<T>(request).AnyContext();
+            _logger.LogRequest(response, options.GetQueryLogLevel());
 
-        if (IsCacheEnabled && options.ShouldUseCache())
-            await AddDocumentsToCacheAsync(findHit ?? new FindHit<T>(id, null, 0), options, false).AnyContext();
+            if (!response.IsValidResponse && response.ApiCallDetails.HttpStatusCode.GetValueOrDefault() != 404)
+                throw new DocumentException(response.GetErrorMessage($"Error getting document {id.Value}"), response.OriginalException());
 
-        var doc = findHit?.Document;
-        return ShouldReturnDocument(doc, options) ? doc : null;
+            var findHit = response.Found ? response.ToFindHit() : null;
+
+            if (IsCacheEnabled && options.ShouldUseCache())
+                await AddDocumentsToCacheAsync(findHit ?? new FindHit<T>(id, null, 0), options, false).AnyContext();
+
+            var doc = findHit?.Document;
+            return ShouldReturnDocument(doc, options) ? doc : null;
+        }
+        finally
+        {
+            if (cacheLock is not null)
+                await cacheLock.DisposeAsync().AnyContext();
+        }
     }
 
     public Task<IReadOnlyCollection<T>> GetByIdsAsync(Ids ids, CommandOptionsDescriptor<T>? options)
@@ -166,6 +194,22 @@ public abstract class ElasticReadOnlyRepositoryBase<T> : ISearchableReadOnlyRepo
             hits.AddRange(await GetCachedFindHit(idList, options.GetCacheKey()).AnyContext());
 
         var itemsToFind = idList.Except(hits.Select(i => (Id)i.Id!)).ToList();
+        if (itemsToFind.Count == 0)
+            return hits.Where(h => ShouldReturnDocument(h.Document, options)).Select(h => h.Document!).ToList().AsReadOnly();
+
+        // Lock every requested ID before rechecking cache and fetching missing documents.
+        // Rechecking matters because an entry may have been invalidated while this read waited.
+        await using var cacheLock = IsCacheEnabled && options.ShouldUseCache()
+            ? await AcquireCacheLocksAsync(idList.Select(id => id.Value)).AnyContext()
+            : null;
+
+        if (cacheLock is not null && options.ShouldReadCache())
+        {
+            hits.Clear();
+            hits.AddRange(await GetCachedFindHit(idList, options.GetCacheKey()).AnyContext());
+            itemsToFind = idList.Except(hits.Select(hit => (Id)hit.Id!)).ToList();
+        }
+
         if (itemsToFind.Count == 0)
             return hits.Where(h => ShouldReturnDocument(h.Document, options)).Select(h => h.Document!).ToList().AsReadOnly();
 
@@ -329,7 +373,7 @@ public abstract class ElasticReadOnlyRepositoryBase<T> : ISearchableReadOnlyRepo
             throw new ArgumentNullException(nameof(cacheKeys));
 
         if (keys.Count > 0)
-            return Cache.RemoveAllAsync(keys);
+            return RemoveCacheEntriesWithLockAsync(keys);
 
         return Task.CompletedTask;
     }
@@ -781,6 +825,31 @@ public abstract class ElasticReadOnlyRepositoryBase<T> : ISearchableReadOnlyRepo
 
     public bool IsCacheEnabled { get; private set; } = false;
     private static readonly ScopedCacheClient _nullScopedCacheClient = new(new NullCacheClient(), null);
+
+    /// <summary>
+    /// Acquires the cache locks for the supplied document or custom cache keys.
+    /// The same resources are used by readers and invalidation so a read that began
+    /// before a write cannot publish its older result after invalidation completes.
+    /// </summary>
+    protected Task<ILock> AcquireCacheLocksAsync(IEnumerable<string> cacheKeys)
+    {
+        var resources = cacheKeys
+            .Where(key => !String.IsNullOrEmpty(key))
+            .Select(key => $"Foundatio.Repositories:Cache:{EntityTypeName}:{key}")
+            .Distinct(StringComparer.Ordinal);
+
+        return ElasticIndex.Configuration.LockProvider.AcquireAsync(resources, cancellationToken: DisposedCancellationToken);
+    }
+
+    private async Task RemoveCacheEntriesWithLockAsync(IEnumerable<string> cacheKeys)
+    {
+        var keys = cacheKeys.Distinct(StringComparer.Ordinal).ToList();
+        if (keys.Count == 0)
+            return;
+
+        await using var cacheLock = await AcquireCacheLocksAsync(keys).AnyContext();
+        await Cache.RemoveAllAsync(keys).AnyContext();
+    }
     protected ScopedCacheClient Cache => _scopedCacheClient ?? _nullScopedCacheClient;
 
     /// <summary>
@@ -818,7 +887,7 @@ public abstract class ElasticReadOnlyRepositoryBase<T> : ISearchableReadOnlyRepo
         }
 
         if (keysToRemove.Count > 0)
-            return Cache.RemoveAllAsync(keysToRemove);
+            return RemoveCacheEntriesWithLockAsync(keysToRemove);
 
         return Task.CompletedTask;
     }
