@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Foundatio.Repositories.Models;
 using Foundatio.Repositories.Options;
@@ -31,18 +32,35 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
             Task<Employee?> readTask = reader.GetByIdAsync(employee.Id, o => o.Cache());
             await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-            await writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
+            // The writer persists B, then waits for the reader's cache-fill lock before invalidating A.
+            Task<bool> patchTask = writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
 
-            // Verify the successful write invalidated the old entry and a fresh cached read sees B.
-            var updatedBeforeRelease = await writer.GetByIdAsync(employee.Id, o => o.Cache());
-            Assert.NotNull(updatedBeforeRelease);
-            Assert.Equal("Updated", updatedBeforeRelease.Name);
+            Employee? persistedDocument = null;
+            using (var pollCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+            {
+                pollCancellation.CancelAfter(TimeSpan.FromSeconds(10));
+                while (!pollCancellation.IsCancellationRequested)
+                {
+                    persistedDocument = await writer.GetByIdAsync(employee.Id, o => o.Cache(false));
+                    if (persistedDocument?.Name == "Updated")
+                        break;
 
+                    await Task.Delay(TimeSpan.FromMilliseconds(25), pollCancellation.Token);
+                }
+            }
+
+            Assert.NotNull(persistedDocument);
+            Assert.Equal("Updated", persistedDocument.Name);
+            Assert.False(patchTask.IsCompleted);
+
+            // Let the older reader publish A. The waiting writer must then invalidate it before completing.
             reader.AllowCacheFill.TrySetResult(true);
             var readResult = await readTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             Assert.NotNull(readResult);
             Assert.Equal(employee.Name, readResult.Name);
+
+            Assert.True(await patchTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
             var cachedResult = await writer.GetByIdAsync(employee.Id, o => o.Cache());
             Assert.NotNull(cachedResult);
