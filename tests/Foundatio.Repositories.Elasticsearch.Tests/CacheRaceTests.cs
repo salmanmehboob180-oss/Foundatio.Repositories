@@ -74,7 +74,7 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
             {
                 try
                 {
-                    await patchTask.WaitAsync(TimeSpan.FromSeconds(10));
+                    await patchTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
                 }
                 catch
                 {
