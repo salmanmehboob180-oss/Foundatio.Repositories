@@ -87,6 +87,84 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
         }
     }
 
+    [Fact]
+    public async Task SaveAsync_DoesNotRepopulateAnOlderDocumentAfterAConcurrentSave()
+    {
+        var writer = new NoOriginalsEmployeeRepository(_configuration);
+        var reader = new PausingEmployeeRepository(_configuration);
+
+        try
+        {
+            var employee = await writer.AddAsync(EmployeeGenerator.Default, o => o.ImmediateConsistency());
+            await _cache.RemoveAllAsync();
+
+            var firstSave = CreateEmployeeVersion(employee, "First");
+            Task saveFirstTask = reader.SaveAsync(firstSave, o => o.Cache());
+            await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            // The second write reaches Elasticsearch while the first cache refresh holds the ID lock.
+            var secondSave = CreateEmployeeVersion(employee, "Second");
+            Task saveSecondTask = writer.SaveAsync(secondSave, o => o.Cache());
+
+            Employee? persistedDocument = null;
+            using (var pollCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
+            {
+                pollCancellation.CancelAfter(TimeSpan.FromSeconds(10));
+                while (!pollCancellation.IsCancellationRequested)
+                {
+                    persistedDocument = await writer.GetByIdAsync(employee.Id, o => o.Cache(false));
+                    if (persistedDocument?.Name == "Second")
+                        break;
+
+                    await Task.Delay(TimeSpan.FromMilliseconds(25), pollCancellation.Token);
+                }
+            }
+
+            Assert.NotNull(persistedDocument);
+            Assert.Equal("Second", persistedDocument.Name);
+            Assert.False(saveSecondTask.IsCompleted);
+
+            // Let the older save finish publishing. The newer save must then invalidate and refresh from Elasticsearch.
+            reader.AllowCacheFill.TrySetResult(true);
+            await saveFirstTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            await saveSecondTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            var cachedResult = await writer.GetByIdAsync(employee.Id, o => o.Cache());
+            Assert.NotNull(cachedResult);
+            Assert.Equal("Second", cachedResult.Name);
+        }
+        finally
+        {
+            reader.AllowCacheFill.TrySetResult(true);
+            reader.Dispose();
+            writer.Dispose();
+        }
+    }
+
+    private static Employee CreateEmployeeVersion(Employee source, string name)
+    {
+        return new Employee
+        {
+            Id = source.Id,
+            Name = name,
+            CompanyId = source.CompanyId,
+            CompanyName = source.CompanyName,
+            EmailAddress = source.EmailAddress,
+            Age = source.Age,
+            YearsEmployed = source.YearsEmployed,
+            EmploymentType = source.EmploymentType,
+            Location = source.Location
+        };
+    }
+
+    private sealed class NoOriginalsEmployeeRepository : EmployeeRepository
+    {
+        public NoOriginalsEmployeeRepository(MyAppElasticConfiguration configuration) : base(configuration)
+        {
+            OriginalsEnabled = false;
+        }
+    }
+
     private sealed class PausingEmployeeRepository : EmployeeRepository
     {
         public PausingEmployeeRepository(MyAppElasticConfiguration configuration) : base(configuration)
