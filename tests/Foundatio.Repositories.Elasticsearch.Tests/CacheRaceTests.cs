@@ -22,6 +22,7 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
     {
         var writer = new EmployeeRepository(_configuration);
         var reader = new PausingEmployeeRepository(_configuration);
+        Task<bool>? patchTask = null;
 
         try
         {
@@ -33,7 +34,7 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
             await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             // The writer persists B, then waits for the reader's cache-fill lock before invalidating A.
-            Task<bool> patchTask = writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
+            patchTask = writer.PatchAsync(employee.Id, new PartialPatch(new { name = "Updated" }), o => o.ImmediateConsistency());
 
             Employee? persistedDocument = null;
             using (var pollCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
@@ -69,6 +70,18 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
         finally
         {
             reader.AllowCacheFill.TrySetResult(true);
+            if (patchTask is not null)
+            {
+                try
+                {
+                    await patchTask.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                catch
+                {
+                    // Preserve the original test failure while ensuring the writer is no longer blocked.
+                }
+            }
+
             reader.Dispose();
             writer.Dispose();
         }
