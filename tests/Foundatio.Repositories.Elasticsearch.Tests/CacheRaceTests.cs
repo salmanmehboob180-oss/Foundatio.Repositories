@@ -92,6 +92,8 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
     {
         var writer = new NoOriginalsEmployeeRepository(_configuration);
         var reader = new PausingEmployeeRepository(_configuration);
+        Task? saveFirstTask = null;
+        Task? saveSecondTask = null;
 
         try
         {
@@ -99,12 +101,12 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
             await _cache.RemoveAllAsync();
 
             var firstSave = CreateEmployeeVersion(employee, "First");
-            Task saveFirstTask = reader.SaveAsync(firstSave, o => o.Cache());
+            saveFirstTask = reader.SaveAsync(firstSave, o => o.Cache());
             await reader.CacheFillStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             // The second write reaches Elasticsearch while the first cache refresh holds the ID lock.
             var secondSave = CreateEmployeeVersion(employee, "Second");
-            Task saveSecondTask = writer.SaveAsync(secondSave, o => o.Cache());
+            saveSecondTask = writer.SaveAsync(secondSave, o => o.Cache());
 
             Employee? persistedDocument = null;
             using (var pollCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken))
@@ -136,6 +138,21 @@ public sealed class CacheRaceTests : ElasticRepositoryTestBase
         finally
         {
             reader.AllowCacheFill.TrySetResult(true);
+            foreach (var saveTask in new[] { saveFirstTask, saveSecondTask })
+            {
+                if (saveTask is null)
+                    continue;
+
+                try
+                {
+                    await saveTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                }
+                catch
+                {
+                    // Preserve the original assertion or operation failure.
+                }
+            }
+
             reader.Dispose();
             writer.Dispose();
         }
