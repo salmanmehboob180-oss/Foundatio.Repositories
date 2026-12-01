@@ -168,11 +168,55 @@ public abstract class ElasticRepositoryBase<T> : ElasticReadOnlyRepositoryBase<T
                 : originalDocuments.Where(o => result.SuccessfulIds.Contains(o.Id)).ToList();
             await OnDocumentsSavedAsync(successDocs, successOriginals, options).AnyContext();
             if (IsCacheEnabled && options.ShouldUseCache())
-                await AddDocumentsToCacheAsync(successDocs, options, false).AnyContext();
+                await RefreshDocumentsInCacheAsync(successDocs, options).AnyContext();
         }
 
         if (result.HasErrors)
             ThrowForBulkErrors(result, isCreateOperation: false);
+    }
+
+    /// <summary>
+    /// Refreshes write-through cache entries from Elasticsearch while holding the same
+    /// per-document locks used by cached reads and invalidation. The documents passed
+    /// to SaveAsync may already be stale by the time this method runs, so never publish
+    /// those caller-owned instances directly.
+    /// </summary>
+    private async Task RefreshDocumentsInCacheAsync(IReadOnlyCollection<T> documents, ICommandOptions options)
+    {
+        string[] ids = documents
+            .Where(document => !String.IsNullOrEmpty(document.Id))
+            .Select(document => document.Id)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (ids.Length == 0)
+            return;
+
+        await using var cacheLock = await AcquireCacheLocksAsync(ids).AnyContext();
+
+        var currentHits = new List<FindHit<T>>(ids.Length);
+        foreach (var document in documents)
+        {
+            if (String.IsNullOrEmpty(document.Id))
+                continue;
+
+            var request = new GetRequest(ElasticIndex.GetIndex(document), document.Id);
+            if (GetParentIdFunc is not null)
+                request.Routing = GetParentIdFunc(document);
+
+            ConfigureGetRequest(request, options);
+            var response = await _client.GetAsync<T>(request).AnyContext();
+            _logger.LogRequest(response, options.GetQueryLogLevel());
+
+            if (!response.IsValidResponse && response.ApiCallDetails.HttpStatusCode.GetValueOrDefault() != 404)
+                throw new DocumentException(response.GetErrorMessage($"Error refreshing cached document {document.Id}"), response.OriginalException());
+
+            if (response.Found)
+                currentHits.Add(response.ToFindHit());
+        }
+
+        if (currentHits.Count > 0)
+            await AddDocumentsToCacheAsync(currentHits, options, false).AnyContext();
     }
 
     public Task<bool> PatchAsync(Id id, IPatchOperation operation, CommandOptionsDescriptor<T>? options)
